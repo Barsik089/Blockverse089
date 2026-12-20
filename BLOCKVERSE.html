@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>BLOCKVERSE</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080d18;color:#fff;font-family:system-ui,Arial;touch-action:none}
+#game{display:block;width:100vw;height:100vh;background:#101b30}
+#hud{position:fixed;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:8px}
+.panel{background:#07101dcc;border:1px solid #6be4ff66;border-radius:12px;padding:8px 12px;box-shadow:0 0 18px #00bfff22;font-size:13px}
+#status{position:fixed;top:65px;left:12px;font-size:12px;color:#a8eaff}
+#controls{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+.pad{display:flex;gap:12px}.ctrl{pointer-events:auto;border:1px solid #9deaff99;background:#12243dcc;color:white;border-radius:18px;width:66px;height:62px;font-size:25px;font-weight:800;box-shadow:0 5px 0 #07101d;touch-action:none}
+#jump{width:82px;height:72px;background:#075d78dd}
+#portrait{display:none;position:fixed;inset:0;background:#080d18;z-index:10;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:22px}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#050914dd;z-index:5}
+#menuBox{width:min(92vw,440px);padding:24px;border:1px solid #55dfff88;border-radius:20px;background:linear-gradient(145deg,#172b49,#080e1d);text-align:center;box-shadow:0 0 35px #00c8ff33}
+h1{font-size:34px;letter-spacing:4px;margin:0 0 5px;color:#7beaff}p{color:#b9c9df;font-size:14px}
+button.action{border:0;border-radius:12px;padding:12px 18px;margin:5px;background:#08a8cf;color:#00121b;font-weight:900;font-size:15px}
+button.secondary{background:#253c5b;color:white}
+input{width:85%;padding:11px;border-radius:10px;border:1px solid #5bdcff66;background:#07101d;color:white;margin:8px}
+#shop{display:none;position:fixed;inset:0;z-index:6;background:#050914dd;align-items:center;justify-content:center}
+#shopBox{background:#12223b;border:1px solid #69dcff88;border-radius:18px;padding:20px;width:min(90vw,390px);text-align:center}
+@media(orientation:portrait){#portrait{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="portrait">📱<br>BLOCKVERSE spielst du am besten im Querformat.<br>Bitte drehe dein Handy.</div>
+<div id="hud">
+ <div class="panel"><b>BLOCKVERSE</b><br><span id="level">Level 1</span> · <span id="world">Wald</span></div>
+ <div class="panel">🪙 <span id="coins">0</span>　❤ <span id="hp">3</span><br><span id="bossHud">Portal suchen</span></div>
+ <div class="panel"><button class="action" style="margin:0;padding:6px 10px" onclick="openShop()">SHOP</button></div>
+</div>
+<div id="status">Offline-Spiel wird gestartet…</div>
+<div id="controls">
+ <div class="pad"><button class="ctrl" id="left">◀</button><button class="ctrl" id="right">▶</button></div>
+ <button class="ctrl" id="jump">JUMP</button>
+</div>
+<div id="menu"><div id="menuBox">
+<h1>BLOCKVERSE</h1><p>20 Level · Bosse · Power-ups · Multiplayer</p>
+<input id="playerName" maxlength="14" placeholder="Dein Spielername" value="Player">
+<br><button class="action" onclick="startGame()">SPIEL STARTEN</button>
+<p id="connectMsg">Multiplayer verbindet sich im Hintergrund.</p>
+</div></div>
+<div id="shop"><div id="shopBox"><h2>⚡ BLOCKVERSE SHOP</h2><p>Deine Münzen: <b id="shopCoins">0</b></p>
+<button class="action" onclick="buy('speed')">Speed-Boost · 10 🪙</button><br>
+<button class="action" onclick="buy('shield')">Extra-Leben · 15 🪙</button><br>
+<button class="action" onclick="buy('jump')">Super-Sprung · 12 🪙</button><br>
+<button class="action secondary" onclick="closeShop()">WEITER SPIELEN</button></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+const SUPABASE_URL="https://gftirtwrpeukdbvswmvg.supabase.co";
+const SUPABASE_KEY="sb_publishable_DgY-CRCgt-VPIaJHUuUGlg_ECXtBBgb";
+const canvas=document.getElementById("game"),ctx=canvas.getContext("2d");
+let W=innerWidth,H=innerHeight,dpr=1;
+function resize(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.floor(W*dpr);canvas.height=Math.floor(H*dpr);canvas.style.width=W+"px";canvas.style.height=H+"px";ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener("resize",resize);resize();
+const themes=[
+ {name:"Wald",sky:"#102b36",ground:"#235b45",plat:"#48a879",accent:"#a7ffbd"},
+ {name:"Lava",sky:"#351522",ground:"#6e2930",plat:"#c34a37",accent:"#ffb05b"},
+ {name:"Eis",sky:"#102d4c",ground:"#416c91",plat:"#8edcff",accent:"#e2fbff"},
+ {name:"Schatten",sky:"#19162e",ground:"#3b315a",plat:"#7560ad",accent:"#d0aaff"}
+];
+let level=1,coins=0,hp=3,player={x:100,y:0,vx:0,vy:0,w:34,h:44,ground:false,face:1,inv:0},camera=0,worldW=3200,floorY=0,platforms=[],enemies=[],boss=null,portal=null,remote={},myId=null,db=null,channel=null,gameOn=false,shopOpen=false;
+let upgrades={speed:0,shield:0,jump:0},keys={left:false,right:false,jump:false},lastSync=0,lastTime=0;
+function makeLevel(n){
+ const t=themes[Math.floor((n-1)/5)%4];worldW=3100;floorY=H*.78;platforms=[{x:0,y:floorY,w:worldW,h:100}];enemies=[];boss=null;portal={x:worldW-120,y:floorY-72,w:48,h:72};
+ let seed=n*92821;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+ for(let i=0;i<13;i++){let x=260+i*205+rand()*55,y=floorY-100-rand()*210;platforms.push({x,y,w:105+rand()*75,h:18})}
+ for(let i=0;i<10;i++){let x=420+i*245+rand()*70;enemies.push({x,y:floorY-38,w:32,h:34,min:x-55,max:x+75,dir:rand()>.5?1:-1,alive:true})}
+ if(n%5===0)boss={x:worldW-520,y:floorY-94,w:82,h:94,hp:8+n/5*2,max:8+n/5*2,dir:1};
+ player.x=90;player.y=floorY-player.h;player.vx=player.vy=0;camera=0;
+ document.getElementById("level").textContent="Level "+n;
+ document.getElementById("world").textContent=t.name;
+ document.getElementById("bossHud").textContent=boss?"BOSS: "+boss.hp+" HP":"Portal suchen";
+}
+function startGame(){document.getElementById("menu").style.display="none";gameOn=true;const nm=document.getElementById("playerName").value.trim();player.name=nm||"Player";makeLevel(level);connect();}
+function openShop(){if(!gameOn)return;shopOpen=true;document.getElementById("shop").style.display="flex";document.getElementById("shopCoins").textContent=coins}
+function closeShop(){shopOpen=false;document.getElementById("shop").style.display="none"}
+function buy(type){let cost={speed:10,shield:15,jump:12}[type];if(coins<cost){document.getElementById("shopCoins").textContent="Nicht genug Münzen";return}coins-=cost;upgrades[type]++;if(type==="shield")hp=Math.min(5,hp+1);updateHud();document.getElementById("shopCoins").textContent=coins}
+function updateHud(){document.getElementById("coins").textContent=coins;document.getElementById("hp").textContent=hp;document.getElementById("bossHud").textContent=boss?"BOSS: "+boss.hp+" HP": "Portal suchen"}
+function bindButton(id,key){const el=document.getElementById(id);el.addEventListener("pointerdown",e=>{e.preventDefault();keys[key]=true;el.setPointerCapture(e.pointerId)});["pointerup","pointercancel","lostpointercapture"].forEach(ev=>el.addEventListener(ev,e=>{keys[key]=false}))}
+bindButton("left","left");bindButton("right","right");bindButton("jump","jump");
+function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function nextLevel(){if(level>=20){gameOn=false;document.getElementById("menu").style.display="flex";document.querySelector("#menuBox h1").textContent="BLOCKVERSE SIEGER!";document.getElementById("connectMsg").textContent="Du hast alle 20 Level geschafft!";return}level++;makeLevel(level);updateHud()}
+function update(dt){
+ if(!gameOn||shopOpen)return;
+ const speed=3.8+upgrades.speed*.7;player.vx=(keys.right?speed:0)-(keys.left?speed:0);if(player.vx)player.face=Math.sign(player.vx);
+ if(keys.jump&&player.ground){player.vy=-(10.5+upgrades.jump*1.1);player.ground=false}
+ player.vy+=.48;player.x+=player.vx;player.y+=player.vy;player.ground=false;
+ for(const p of platforms){if(player.x+player.w>p.x&&player.x<p.x+p.w&&player.y+player.h>=p.y&&player.y+player.h<=p.y+22&&player.vy>=0){player.y=p.y-player.h;player.vy=0;player.ground=true}}
+ if(player.x<0)player.x=0;if(player.x>worldW-player.w)player.x=worldW-player.w;
+ if(player.y>H+250){hp--;player.x=Math.max(80,player.x-180);player.y=floorY-100;player.vy=0;player.inv=90;if(hp<=0){hp=3;coins=Math.max(0,coins-5);makeLevel(level)}}
+ if(player.inv>0)player.inv--;
+ enemies.forEach(e=>{if(!e.alive)return;e.x+=e.dir*1.15;if(e.x<e.min||e.x>e.max)e.dir*=-1;if(hit(player,e)){if(player.vy>1&&player.y+player.h-e.y<22){e.alive=false;player.vy=-7;coins++}else if(player.inv===0){hp--;player.inv=70;player.vx=-player.face*5;if(hp<=0){hp=3;coins=Math.max(0,coins-5);makeLevel(level)}}}});
+ if(boss){boss.x+=boss.dir*.8;if(boss.x<worldW-650||boss.x>worldW-350)boss.dir*=-1;if(hit(player,boss)&&player.inv===0){if(player.vy>1&&player.y+player.h-boss.y<30){boss.hp--;player.vy=-9;player.inv=24;if(boss.hp<=0){boss=null;coins+=10}}else{hp--;player.inv=70}}}
+ if(!boss&&hit(player,portal)){nextLevel()}
+ camera=Math.max(0,Math.min(worldW-W,player.x-W*.38));
+ updateHud();
+ if(db&&myId&&performance.now()-lastSync>350){lastSync=performance.now();db.from("players").upsert({id:myId,player_name:player.name,x:player.x,y:player.y,updated_at:new Date().toISOString()}).then(()=>{});}
+}
+function draw(){
+ const t=themes[Math.floor((level-1)/5)%4];ctx.clearRect(0,0,W,H);ctx.fillStyle=t.sky;ctx.fillRect(0,0,W,H);
+ // decorative stars / distant shapes
+ for(let i=0;i<34;i++){let x=((i*173-camera*.18)%(W+40)+W+40)%(W+40),y=35+(i*71)%Math.max(100,H*.55);ctx.fillStyle=i%3===0?t.accent:"#ffffff55";ctx.fillRect(x,y,2+(i%3),2+(i%3))}
+ ctx.save();ctx.translate(-camera,0);
+ // background towers
+ for(let i=0;i<18;i++){let x=i*210;ctx.fillStyle="#07111c55";ctx.fillRect(x,floorY-120-(i%4)*25,100,120+(i%4)*25)}
+ platforms.forEach((p,i)=>{ctx.fillStyle=i===0?t.ground:t.plat;ctx.fillRect(p.x,p.y,p.w,p.h);ctx.fillStyle=t.accent;ctx.fillRect(p.x,p.y,p.w,5);if(i===0){for(let x=0;x<worldW;x+=55){ctx.fillStyle="#ffffff12";ctx.fillRect(x,floorY+25,28,5)}}});
+ // coins on route
+ for(let i=0;i<18;i++){let x=350+i*145,y=floorY-65-(i%3)*55;ctx.beginPath();ctx.fillStyle="#ffd84d";ctx.arc(x,y,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#fff1a1";ctx.stroke()}
+ enemies.forEach(e=>{if(!e.alive)return;ctx.fillStyle="#f04d69";ctx.fillRect(e.x,e.y,e.w,e.h);ctx.fillStyle="white";ctx.fillRect(e.x+7,e.y+8,6,6);ctx.fillRect(e.x+21,e.y+8,6,6)});
+ if(boss){ctx.fillStyle="#9e45df";ctx.fillRect(boss.x,boss.y,boss.w,boss.h);ctx.fillStyle="#fff";ctx.fillRect(boss.x+17,boss.y+22,12,10);ctx.fillRect(boss.x+54,boss.y+22,12,10);ctx.fillStyle="#28133a";ctx.fillRect(boss.x+12,boss.y-14,boss.w-24,7);ctx.fillStyle="#ff4d7a";ctx.fillRect(boss.x+12,boss.y-14,(boss.w-24)*boss.hp/boss.max,7)}
+ if(!boss){ctx.fillStyle="#20e7c2";ctx.fillRect(portal.x,portal.y,portal.w,portal.h);ctx.fillStyle="#bafff4";ctx.fillRect(portal.x+9,portal.y+9,portal.w-18,portal.h-18)}
+ Object.values(remote).forEach(r=>{if(performance.now()-r.seen>10000)return;ctx.fillStyle="#65dfff";ctx.fillRect(r.x,r.y,30,40);ctx.fillStyle="#fff";ctx.font="12px system-ui";ctx.fillText(r.name||"Player",r.x-5,r.y-7)});
+ if(player.inv%8<4){ctx.fillStyle="#38dfff";ctx.fillRect(player.x,player.y,player.w,player.h);ctx.fillStyle="#08243b";ctx.fillRect(player.x+7+(player.face>0?0:12),player.y+11,7,7);ctx.fillStyle="#d8fbff";ctx.fillRect(player.x+5,player.y+player.h-7,10,7);ctx.fillRect(player.x+20,player.y+player.h-7,10,7)}
+ ctx.restore();
+ // progress bar
+ ctx.fillStyle="#ffffff33";ctx.fillRect(12,H-10,W-24,4);ctx.fillStyle=t.accent;ctx.fillRect(12,H-10,(W-24)*player.x/worldW,4);
+}
+function loop(ts){let dt=Math.min((ts-lastTime)/16.67||1,2);lastTime=ts;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+async function connect(){
+ try{
+  if(!window.supabase){document.getElementById("status").textContent="Offline · Supabase nicht geladen";return}
+  db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  let {data,error}=await db.auth.getSession();if(error)throw error;let session=data.session;
+  if(!session){let r=await db.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}
+  myId=session.user.id;
+  await db.from("players").upsert({id:myId,player_name:player.name,x:player.x,y:player.y,updated_at:new Date().toISOString()});
+  const initial=await db.from("players").select("id,player_name,x,y,updated_at").neq("id",myId).limit(30);
+  (initial.data||[]).forEach(r=>remote[r.id]={x:r.x,y:r.y,name:r.player_name,seen:performance.now()});
+  channel=db.channel("blockverse-world").on("postgres_changes",{event:"*",schema:"public",table:"players"},payload=>{
+   const r=payload.new;if(payload.eventType==="DELETE"){delete remote[payload.old.id];return}
+   if(r&&r.id!==myId)remote[r.id]={x:r.x,y:r.y,name:r.player_name,seen:performance.now()};
+  }).subscribe();
+  document.getElementById("status").textContent="🟢 Multiplayer verbunden";
+ }catch(e){document.getElementById("status").textContent="Offline-Modus · Multiplayer: "+(e.message||"Verbindung fehlgeschlagen")}
+}
+</script>
+</body></html>
